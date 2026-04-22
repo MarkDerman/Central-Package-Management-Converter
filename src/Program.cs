@@ -12,7 +12,7 @@ public class Program
             return;
         }
 
-        var root = Path.GetFullPath(args[0]);
+        string root = Path.GetFullPath(args[0]);
 
         if (!Directory.Exists(root))
         {
@@ -20,23 +20,23 @@ public class Program
             return;
         }
 
-        var csprojFiles = Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories);
+        string[] csprojFiles = Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories);
 
-        var packageVersions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> packageVersions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         Console.WriteLine($"Found {csprojFiles.Length} project(s).");
 
 // Step 1: Extract PackageReferences
-        foreach (var file in csprojFiles)
+        foreach (string file in csprojFiles)
         {
-            var doc = XDocument.Load(file);
+            XDocument doc = XDocument.Load(file);
 
-            var packageRefs = doc.Descendants()
+            IEnumerable<XElement> packageRefs = doc.Descendants()
                 .Where(e => e.Name.LocalName == "PackageReference");
 
-            foreach (var pr in packageRefs)
+            foreach (XElement pr in packageRefs)
             {
-                var include = pr.Attribute("Include")?.Value;
+                string? include = pr.Attribute("Include")?.Value;
                 if (string.IsNullOrWhiteSpace(include))
                     continue;
 
@@ -53,7 +53,7 @@ public class Program
                 if (string.IsNullOrWhiteSpace(version))
                     continue;
 
-                if (!packageVersions.TryGetValue(include, out var existing))
+                if (!packageVersions.TryGetValue(include, out string? existing))
                 {
                     packageVersions[include] = version;
                 }
@@ -65,40 +65,36 @@ public class Program
         }
 
 // Step 2: Write Directory.Packages.props
-        var propsPath = Path.Combine(root, "Directory.Packages.props");
+        string propsPath = Path.Combine(root, "Directory.Packages.props");
 
-        var propsDoc = new XDocument(
-            new XElement("Project",
-                new XElement("ItemGroup",
-                    packageVersions
-                        .OrderBy(kvp => kvp.Key)
-                        .Select(kvp =>
-                            new XElement("PackageVersion",
+        XElement project = new XElement("Project");
+        project.Add(new XElement("PropertyGroup",
+            new XElement("ManagePackageVersionsCentrally",true)));
+        
+        project.Add(new XElement("ItemGroup",
+                    packageVersions.OrderBy(kvp => kvp.Key)
+                        .Select(kvp => new XElement("PackageVersion",
                                 new XAttribute("Include", kvp.Key),
-                                new XAttribute("Version", kvp.Value)
-                            )
-                        )
-                )
-            )
-        );
-
+                                new XAttribute("Version", kvp.Value)))));
+        
+        XDocument propsDoc = new XDocument(project);
         propsDoc.Save(propsPath);
 
         Console.WriteLine($"Created {propsPath} with {packageVersions.Count} packages.");
 
 // Step 3: Remove versions from csproj files
-        foreach (var file in csprojFiles)
+        foreach (string file in csprojFiles)
         {
-            var doc = XDocument.Load(file);
-            var changed = false;
+            XDocument doc = XDocument.Load(file);
+            bool changed = false;
 
-            var packageRefs = doc.Descendants()
+            IEnumerable<XElement> packageRefs = doc.Descendants()
                 .Where(e => e.Name.LocalName == "PackageReference");
 
-            foreach (var pr in packageRefs)
+            foreach (XElement pr in packageRefs)
             {
                 // Remove Version attribute
-                var versionAttr = pr.Attribute("Version");
+                XAttribute? versionAttr = pr.Attribute("Version");
                 if (versionAttr != null)
                 {
                     versionAttr.Remove();
@@ -106,7 +102,7 @@ public class Program
                 }
 
                 // Remove <Version> element
-                var versionElement = pr.Elements()
+                XElement? versionElement = pr.Elements()
                     .FirstOrDefault(e => e.Name.LocalName == "Version");
 
                 if (versionElement != null)
